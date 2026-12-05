@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fc72a8541570c754da8364631b1f95f8, type: 3}
+  m_Name: Candle_Pistol
+  m_EditorClassIdentifier: Assembly-CSharp::HolyTD.CandleData
+  id: Candle Pistol
+  displayName: 
+  description: Candle Pistol Description
+  icon: {fileID: 0}
+  cost: 20
+  lifetime: 20
+  weapon: {fileID: 11400000, guid: 4d8598b2eb1252947a517b2f5242e85f, type: 2}
+  prefab: {fileID: 4264351119903888036, guid: f4542d431d5c70e4b977bb9e877efa22, type: 3}
+  vendingPreview: {fileID: 8717478758416408599, guid: f4542d431d5c70e4b977bb9e877efa22, type: 3}

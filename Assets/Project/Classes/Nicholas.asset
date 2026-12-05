@@ -1,0 +1,47 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: df1ee87c2b8397b48b2a129414d8ad0f, type: 3}
+  m_Name: Nicholas
+  m_EditorClassIdentifier: Assembly-CSharp::HolyTD.ClassData
+  id: nicholas
+  displayName: "\u0421\u0432\u044F\u0442\u043E\u0439 \u041D\u0438\u043A\u043E\u043B\u0430\u0439"
+  description: 
+  icon: {fileID: 0}
+  bpm: 126
+  beatsPerBar: 4
+  barsPerLoop: 4
+  musicKey: C minor
+  bibleBeat: {fileID: 11400000, guid: 102b41c43d948b94d92584012a66b60f, type: 2}
+  ambientClip: {fileID: 0}
+  ambientVolume: 0.4
+  startWater: 50
+  baseStats: []
+  candles:
+  - {fileID: 11400000, guid: 1d32c3ba301b37c47bf6d39a26c8d3ca, type: 2}
+  - {fileID: 11400000, guid: 2446e878b9d92fd4eb5d5b408b8c997f, type: 2}
+  - {fileID: 11400000, guid: e81c4da11898df64b8fd2b9bbbfbe437, type: 2}
+  - {fileID: 11400000, guid: 5df213df847e9114f9b6749a9ec0e6c5, type: 2}
+  - {fileID: 11400000, guid: 63fc35306bd8bb24c87aa43c10b7c09f, type: 2}
+  startingPerks: []
+  upgrades: []
+  halo:
+    arcDegrees: 270
+    centerAngle: 90
+    centerOffset: {x: 0, y: 120}
+    radius: 110
+    barCount: 48
+    barWidth: 6
+    minLength: 4
+    maxLength: 55
+    mirror: 1
+    colorLow: {r: 1, g: 0.85, b: 0.4, a: 0.6}
+    colorHigh: {r: 1, g: 1, b: 0.9, a: 1}
