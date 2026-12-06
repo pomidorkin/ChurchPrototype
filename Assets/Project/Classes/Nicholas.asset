@@ -16,6 +16,7 @@ MonoBehaviour:
   displayName: "\u0421\u0432\u044F\u0442\u043E\u0439 \u041D\u0438\u043A\u043E\u043B\u0430\u0439"
   description: 
   icon: {fileID: 0}
+  portraitMaterial: {fileID: 2100000, guid: bba67499c8eb4254eb31591bc99fe78e, type: 2}
   bpm: 126
   beatsPerBar: 4
   barsPerLoop: 4
@@ -36,7 +37,8 @@ MonoBehaviour:
   halo:
     arcDegrees: 270
     centerAngle: 90
-    centerOffset: {x: 0, y: 120}
+    centerOffset: {x: -23, y: 462.4}
+    rotationEuler: {x: -15.9, y: 0, z: 0}
     radius: 110
     barCount: 48
     barWidth: 6

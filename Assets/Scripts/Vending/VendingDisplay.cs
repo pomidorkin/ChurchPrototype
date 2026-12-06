@@ -4,7 +4,7 @@ using UnityEngine.UI;
 namespace HolyTD
 {
     /// <summary>
-    /// Выводит название, описание и цену свечи, стоящей на переднем слоте барабана.
+    /// Выводит название, описание и цену товара на переднем слоте (свеча или баф) и название режима.
     /// Использует UnityEngine.UI.Text; для TextMeshPro замени тип полей на TMP_Text.
     /// </summary>
     public class VendingDisplay : MonoBehaviour
@@ -13,19 +13,25 @@ namespace HolyTD
         [SerializeField] private Text nameText;
         [SerializeField] private Text descriptionText;
         [SerializeField] private Text costText;
-        [Tooltip("Необязательно: объект, который включается, когда свеча на переднем слоте раскуплена (Sold out).")]
-        [SerializeField] private GameObject soldOutIndicator;
+        [Tooltip("Необязательно: подпись текущего режима.")]
+        [SerializeField] private Text modeText;
+        [SerializeField] private string candlesLabel = "Свечи";
+        [SerializeField] private string buffsLabel = "Усиления";
         [SerializeField] private string costFormat = "{0} воды";
-        [Tooltip("Очищать тексты, пока барабан крутится.")]
-        [SerializeField] private bool clearWhileSpinning = true;
+        [Tooltip("Необязательно: объект, который включается, когда товар на переднем слоте раскуплен (Sold out).")]
+        [SerializeField] private GameObject soldOutIndicator;
+        [Tooltip("Очищать тексты, пока барабан крутится или переключается режим.")]
+        [SerializeField] private bool clearWhileBusy = true;
 
-        private CandleData current;
+        private IVendingItem current;
         private GameRun run;
 
         private void Start()
         {
-            machine.FrontCandleChanged += OnFrontChanged;
+            machine.FrontItemChanged += OnFrontChanged;
             machine.SpinStarted += OnSpinStarted;
+            machine.ModeSwitchStarted += OnModeSwitchStarted;
+            machine.ModeChanged += UpdateModeLabel;
             machine.InteractableChanged += RefreshSoldOut;
 
             run = GameRun.Current;
@@ -34,12 +40,20 @@ namespace HolyTD
                 run.ClassApplied += HookStats;
                 if (run.Class != null) HookStats();
             }
-            OnFrontChanged(machine.FrontCandle);
+            UpdateModeLabel(machine.Mode);
+            OnFrontChanged(machine.FrontItem);
         }
 
         private void OnDestroy()
         {
-            if (machine != null) { machine.FrontCandleChanged -= OnFrontChanged; machine.SpinStarted -= OnSpinStarted; machine.InteractableChanged -= RefreshSoldOut; }
+            if (machine != null)
+            {
+                machine.FrontItemChanged -= OnFrontChanged;
+                machine.SpinStarted -= OnSpinStarted;
+                machine.ModeSwitchStarted -= OnModeSwitchStarted;
+                machine.ModeChanged -= UpdateModeLabel;
+                machine.InteractableChanged -= RefreshSoldOut;
+            }
             if (run != null)
             {
                 run.ClassApplied -= HookStats;
@@ -47,41 +61,49 @@ namespace HolyTD
             }
         }
 
-        // Цена зависит от статов (CandleCostMult) — обновляем при их изменении
+        // Цена свечей зависит от статов (CandleCostMult) — обновляем при их изменении
         private void HookStats()
         {
             run.Stats.Changed -= RefreshCost;
             run.Stats.Changed += RefreshCost;
         }
 
-        private void OnSpinStarted()
+        private void OnSpinStarted(int dir) { if (clearWhileBusy) Show(null); }
+
+        private void OnModeSwitchStarted(VendingMode m)
         {
-            if (clearWhileSpinning) Show(null);
+            UpdateModeLabel(m);
+            if (clearWhileBusy) Show(null);
         }
 
-        private void OnFrontChanged(CandleData c)
+        private void UpdateModeLabel(VendingMode m)
         {
-            current = c;
-            Show(c);
+            if (modeText != null) modeText.text = m == VendingMode.Candles ? candlesLabel : buffsLabel;
+        }
+
+        private void OnFrontChanged(IVendingItem item)
+        {
+            current = item;
+            Show(item);
         }
 
         private void RefreshCost()
         {
-            if (current != null && !machine.IsSpinning) Show(current);
+            if (current != null && !machine.IsBusy) Show(current);
         }
 
         private void RefreshSoldOut()
         {
             if (soldOutIndicator != null)
-                soldOutIndicator.SetActive(!machine.IsSpinning && machine.IsFrontSoldOut);
+                soldOutIndicator.SetActive(!machine.IsBusy && machine.IsFrontSoldOut);
         }
 
-        private void Show(CandleData c)
+        private void Show(IVendingItem item)
         {
             RefreshSoldOut();
-            if (nameText != null) nameText.text = c != null ? c.displayName : "";
-            if (descriptionText != null) descriptionText.text = c != null ? c.description : "";
-            if (costText != null) costText.text = c != null ? string.Format(costFormat, machine.CostOf(c)) : "";
+            if (nameText != null) nameText.text = item != null ? item.DisplayName : "";
+            if (descriptionText != null) descriptionText.text = item != null ? item.Description : "";
+            if (costText != null) costText.text = item != null ? string.Format(costFormat, machine.CostOf(item)) : "";
         }
     }
 }

@@ -33,6 +33,7 @@ namespace HolyTD
         public event Action<Enemy> EnemyKilled;
         public event Action<PerkData> PerkAdded;
         public event Action<UpgradeData, int> UpgradeBought;
+        public event Action<BuffData> BuffApplied;
         public event Action Lost;
 
         public void RaiseBibleHit() => BibleHit?.Invoke();
@@ -82,6 +83,15 @@ namespace HolyTD
             var rt = perk.CreateRuntime(this);
             if (rt != null) runtimes.Add(rt);
             PerkAdded?.Invoke(perk);
+        }
+
+        /// <summary>Применить купленный баф: модификаторы статов + опциональный перк. Действует до конца забега.</summary>
+        public void ApplyBuff(BuffData buff)
+        {
+            if (buff == null) return;
+            Stats.AddModifiers(buff, buff.modifiers);
+            if (buff.perk != null) AddPerk(buff.perk);
+            BuffApplied?.Invoke(buff);
         }
 
         public int LevelOf(UpgradeData u) => upgradeLevels.TryGetValue(u, out int l) ? l : 0;

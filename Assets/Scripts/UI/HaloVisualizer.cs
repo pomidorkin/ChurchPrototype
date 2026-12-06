@@ -123,6 +123,7 @@ namespace HolyTD
                 }
 
                 barsRoot.anchoredPosition = s.centerOffset;
+                barsRoot.localRotation = Quaternion.Euler(0f, 0f, s.rotationEuler.z);
                 int n = Mathf.Clamp(s.barCount, 1, 128);
                 bars = new RectTransform[n];
                 images = new Image[n];

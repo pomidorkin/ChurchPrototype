@@ -6,141 +6,248 @@ using UnityEngine.UI;
 
 namespace HolyTD
 {
-    public enum PurchaseFailReason { NoFreeSlot, NotEnoughWater, SoldOut }
+    public enum VendingMode { Candles = 0, Buffs = 1 }
 
     /// <summary>
-    /// Вендинг-автомат со свечами: барабан с 4 сторонами.
+    /// Один набор слотов автомата (свечи или бафы): родитель, 4 якоря, бэкенд-товары и состояние кольца.
+    /// </summary>
+    [Serializable]
+    public class VendingShelf
+    {
+        [Tooltip("Пустой родитель 4 якорей этого набора. Он уезжает вверх / спускается вниз при смене режима.")]
+        public Transform root;
+        [Tooltip("Якоря слотов: 1 = лево, 2 = перед, 3 = право, 4 = зад (в начальном положении барабана).")]
+        public Transform[] anchors = new Transform[4];
+        [Tooltip("Что продаёт этот набор и как проходит покупка.")]
+        public VendingBackend backend;
+
+        // runtime
+        [NonSerialized] public List<IVendingItem> entries;
+        [NonSerialized] public int frontIndex;                 // индекс товара в кольце, стоящего на переднем слоте
+        [NonSerialized] public IVendingItem[] slotItem;
+        [NonSerialized] public GameObject[] spawned;
+        [NonSerialized] public bool[] shownSoldOut;
+        [NonSerialized] public Vector3 shownPos, hiddenPos;
+        [NonSerialized] public Action onItems, onAvailability;
+
+        public void InitRuntime()
+        {
+            entries = new List<IVendingItem>();
+            slotItem = new IVendingItem[4];
+            spawned = new GameObject[4];
+            shownSoldOut = new bool[4];
+        }
+
+        public IVendingItem FrontItem => entries != null && entries.Count > 0 ? entries[frontIndex] : null;
+    }
+
+    /// <summary>
+    /// Вендинг-автомат: барабан с 4 сторонами и два набора слотов (свечи / бафы), между которыми переключает кнопка режима.
     ///
-    /// Физические слоты (якоря) нумеруются от начального положения: 0 = лево, 1 = перед, 2 = право, 3 = зад.
-    /// Состояние описывают два числа:
-    ///   frontSlot   — какой физический слот сейчас спереди;
-    ///   frontCandle — индекс свечи (в кольце свечей класса), лежащей в переднем слоте.
-    /// Перед каждым поворотом в ЗАДНИЙ слот (он невидим) кладётся свеча, которая приедет на сторону поворота:
-    ///   вправо → frontCandle + 2,  влево → frontCandle - 2  (по модулю числа свечей).
+    /// Барабан один и крутится целиком, поэтому физический передний слот (frontSlot) общий для обоих наборов.
+    /// У каждого набора своё кольцо товаров (frontIndex). При смене режима входящий набор пересобирается
+    /// относительно текущего положения барабана, пока он спрятан сверху.
     ///
-    /// Если свеча уже горит на столе (Table.uniqueCandles), её слот показывает табличку "Sold out"
-    /// вместо модели; описание и название остаются. Когда свеча догорает, модель возвращается.
-    /// Работает поверх ShopCandleSource (берёт все свечи класса из source.Available).
+    /// Перед каждым поворотом в ЗАДНИЙ слот активного набора кладётся товар, который приедет на сторону поворота:
+    ///   вправо → frontIndex + 2,  влево → frontIndex - 2  (по модулю числа товаров).
     /// </summary>
     public class VendingMachine : MonoBehaviour
     {
-        [Header("Data")]
-        [SerializeField] private CandleSource source;     // ShopCandleSource
-        [SerializeField] private Table table;             // куда ставится купленная свеча
-
         [Header("Barrel")]
         [SerializeField] private Transform barrel;
-        [Tooltip("Якоря слотов в порядке: 1 = лево, 2 = перед, 3 = право, 4 = зад (в начальном положении). Дети Barrel.")]
-        [SerializeField] private Transform[] slotAnchors = new Transform[4];
-        [Tooltip("Префаб таблички 'Sold out' — показывается вместо свечи, пока она горит на столе.")]
-        [SerializeField] private GameObject soldOutPrefab;
         [Tooltip("Локальная ось вращения барабана: (0,1,0), (1,0,0) или (0,0,1) (допустимы и отрицательные).")]
         [SerializeField] private Vector3 rotationAxis = Vector3.up;
         [Tooltip("Включи, если кнопка 'вправо' крутит барабан не по часовой стрелке (вид сверху).")]
         [SerializeField] private bool invertRotation;
         [SerializeField] private float rotateTime = 0.5f;
         [SerializeField] private iTween.EaseType ease = iTween.EaseType.easeInOutCubic;
+        [Tooltip("Префаб таблички 'Sold out' — вместо товара, который уже куплен.")]
+        [SerializeField] private GameObject soldOutPrefab;
 
-        [Header("Buttons (необязательно: можно звать RotateLeft/RotateRight/BuyFront из своих кнопок)")]
+        [Header("Shelves (наборы слотов)")]
+        [SerializeField] private VendingShelf candleShelf = new VendingShelf();
+        [SerializeField] private VendingShelf buffShelf = new VendingShelf();
+        [Tooltip("Локальное смещение родителя набора, когда он спрятан (по умолчанию вверх).")]
+        [SerializeField] private Vector3 hideOffset = new Vector3(0f, 1f, 0f);
+        [SerializeField] private float switchTime = 0.6f;
+        [SerializeField] private iTween.EaseType switchEase = iTween.EaseType.easeInOutCubic;
+        [Tooltip("Выключать объект спрятанного набора (экономит отрисовку). Если выключить галочку, он просто стоит наверху за крышкой.")]
+        [SerializeField] private bool deactivateHiddenShelf = true;
+
+        [Header("Buttons (необязательно: можно звать методы из своих кнопок)")]
         [SerializeField] private Button leftButton;
         [SerializeField] private Button buyButton;
         [SerializeField] private Button rightButton;
+        [SerializeField] private Button modeButton;
 
         [Header("Hooks (звуки и т.п.)")]
         public UnityEvent onSpinStart;
         public UnityEvent onSpinEnd;
+        public UnityEvent onModeSwitchStart;
+        public UnityEvent onModeSwitchEnd;
 
-        public event Action<CandleData> FrontCandleChanged;   // после остановки; null если свечей нет
-        public event Action SpinStarted;
-        public event Action<CandleData> Purchased;
+        public event Action<IVendingItem> FrontItemChanged;   // после остановки; null если товаров нет
+        public event Action<int> SpinStarted;                 // +1 = вправо, -1 = влево
+        public event Action<VendingMode> ModeSwitchStarted;   // новый режим
+        public event Action<VendingMode> ModeChanged;         // режим сменился (после анимации)
+        public event Action<IVendingItem> Purchased;
         public event Action<PurchaseFailReason> PurchaseFailed;
-        public event Action InteractableChanged;              // перечитай CanRotate / CanBuy / IsFrontSoldOut
+        public event Action InteractableChanged;              // перечитай CanRotate / CanBuy / CanSwitchMode / IsFrontSoldOut
 
-        private readonly List<CandleData> candles = new List<CandleData>();
-        private readonly CandleData[] slotCandle = new CandleData[4];
-        private readonly GameObject[] spawned = new GameObject[4];
-        private readonly bool[] shownSoldOut = new bool[4];
-
-        private int frontSlot = 1;
-        private int frontCandle;
+        private bool lastCanBuy;
+        private VendingMode mode = VendingMode.Candles;
+        private int frontSlot = 1;      // общий для обоих наборов
         private int spinSteps;
-        private bool isRotating;
+        private bool busy;
         private Quaternion baseRotation;
 
-        public bool IsSpinning => isRotating;
-        public bool CanRotate => !isRotating && candles.Count > 1;
-        public CandleData FrontCandle => slotCandle[frontSlot];
-        public bool IsFrontSoldOut => FrontCandle != null && IsSoldOut(FrontCandle);
-        public bool CanBuy => !isRotating && FrontCandle != null && !IsFrontSoldOut;
-        public int CostOf(CandleData c) => table.CostOf(c);
+        public VendingMode Mode => mode;
+        public bool IsBusy => busy;
+        private VendingShelf ActiveShelf => mode == VendingMode.Candles ? candleShelf : buffShelf;
+        private VendingShelf OtherShelf => mode == VendingMode.Candles ? buffShelf : candleShelf;
 
-        private bool IsSoldOut(CandleData c) => table != null && !table.IsAvailable(c);
+        public IVendingItem FrontItem => ActiveShelf.FrontItem;
+        public bool IsFrontSoldOut => FrontItem != null && !ActiveShelf.backend.IsAvailable(FrontItem);
+        public bool CanRotate => !busy && ActiveShelf.entries != null && ActiveShelf.entries.Count > 1;
+        public bool CanAffordFront
+        {
+            get
+            {
+                var item = FrontItem;
+                var run = GameRun.Current;
+                return item != null && run != null && run.Water != null && run.Water.CanAfford(CostOf(item));
+            }
+        }
+        public bool CanBuy => !busy && FrontItem != null && !IsFrontSoldOut && CanAffordFront;
+        public bool CanSwitchMode => !busy;
+        public int CostOf(IVendingItem item) => ActiveShelf.backend.CostOf(item);
 
         // ── Lifecycle ────────────────────────────────────────────────────────────
 
         private void Awake()
         {
-            if (barrel == null || slotAnchors == null || slotAnchors.Length != 4)
-                Debug.LogError("[VendingMachine] Назначь Barrel и ровно 4 якоря слотов.", this);
-            else
-                baseRotation = barrel.localRotation;
+            bool ok = barrel != null && Valid(candleShelf) && Valid(buffShelf);
+            if (!ok) { Debug.LogError("[VendingMachine] Назначь Barrel, а у обоих наборов — Root, 4 якоря и Backend.", this); enabled = false; return; }
+
+            baseRotation = barrel.localRotation;
+            foreach (var sh in new[] { candleShelf, buffShelf })
+            {
+                sh.InitRuntime();
+                sh.shownPos = sh.root.localPosition;
+                sh.hiddenPos = sh.shownPos + hideOffset;
+            }
+            ParkShelves();   // сразу: свечи на месте, бафы уже "уехали" наверх
 
             if (leftButton != null) leftButton.onClick.AddListener(RotateLeft);
             if (rightButton != null) rightButton.onClick.AddListener(RotateRight);
             if (buyButton != null) buyButton.onClick.AddListener(BuyFront);
+            if (modeButton != null) modeButton.onClick.AddListener(SwitchMode);
         }
+
+        // Начальное состояние: активный набор на месте, остальные спрятаны наверху
+        private void ParkShelves()
+        {
+            candleShelf.root.localPosition = candleShelf.shownPos;
+            candleShelf.root.gameObject.SetActive(true);
+            buffShelf.root.localPosition = buffShelf.hiddenPos;
+            buffShelf.root.gameObject.SetActive(!deactivateHiddenShelf);
+        }
+
+        private static bool Valid(VendingShelf sh) =>
+            sh != null && sh.root != null && sh.backend != null && sh.anchors != null && sh.anchors.Length == 4;
 
         private void Start()
         {
-            if (source != null) source.Changed += Rebuild;
-            if (table != null) table.AvailabilityChanged += OnAvailabilityChanged;
-            var run = GameRun.Current;
-            if (run != null && run.Class != null) Rebuild();   // класс мог быть применён раньше нашей подписки
+            Hook(candleShelf);
+            Hook(buffShelf);
+
+            iTween.Stop(barrel.gameObject);
+            barrel.localRotation = baseRotation;
+            frontSlot = 1;
+            spinSteps = 0;
+            mode = VendingMode.Candles;
+
+            ResetShelf(candleShelf);
+            ResetShelf(buffShelf);
+
+            RefreshButtons();
+            FrontItemChanged?.Invoke(FrontItem);
+            ModeChanged?.Invoke(mode);
         }
 
         private void OnDestroy()
         {
-            if (source != null) source.Changed -= Rebuild;
-            if (table != null) table.AvailabilityChanged -= OnAvailabilityChanged;
+            Unhook(candleShelf);
+            Unhook(buffShelf);
             if (leftButton != null) leftButton.onClick.RemoveListener(RotateLeft);
             if (rightButton != null) rightButton.onClick.RemoveListener(RotateRight);
             if (buyButton != null) buyButton.onClick.RemoveListener(BuyFront);
+            if (modeButton != null) modeButton.onClick.RemoveListener(SwitchMode);
         }
 
-        // ── Setup ────────────────────────────────────────────────────────────────
-
-        private void Rebuild()
+        private void Hook(VendingShelf sh)
         {
-            if (barrel == null) return;
-            iTween.Stop(barrel.gameObject);
-            isRotating = false;
-            spinSteps = 0;
-            barrel.localRotation = baseRotation;
+            sh.onItems = () => OnItemsChanged(sh);
+            sh.onAvailability = () => OnAvailabilityChanged(sh);
+            sh.backend.ItemsChanged += sh.onItems;
+            sh.backend.AvailabilityChanged += sh.onAvailability;
+        }
 
-            candles.Clear();
-            if (source != null) candles.AddRange(source.Available);
-            for (int s = 0; s < 4; s++) SetSlot(s, null);
+        private void Unhook(VendingShelf sh)
+        {
+            if (sh == null || sh.backend == null) return;
+            sh.backend.ItemsChanged -= sh.onItems;
+            sh.backend.AvailabilityChanged -= sh.onAvailability;
+        }
 
-            frontSlot = 1;
-            int n = candles.Count;
+        // Воды становится больше (удар Библии) или меньше (покупка) — кнопка "купить" должна следить за этим
+        private void Update()
+        {
+            if (CanBuy != lastCanBuy) RefreshButtons();
+        }
+
+        // ── Shelf state ──────────────────────────────────────────────────────────
+
+        /// <summary>Перечитать товары набора; передним становится второй (как в начале игры).</summary>
+        private void ResetShelf(VendingShelf sh)
+        {
+            sh.entries.Clear();
+            sh.entries.AddRange(sh.backend.Items);
+            sh.frontIndex = sh.entries.Count > 1 ? 1 : 0;
+
+            if (sh == ActiveShelf) SyncShelf(sh);
+            else for (int s = 0; s < 4; s++) SetSlot(sh, s, null);
+        }
+
+        /// <summary>Расставить товары по слотам относительно текущего положения барабана. Задний слот пустой.</summary>
+        private void SyncShelf(VendingShelf sh)
+        {
+            var desired = new IVendingItem[4];
+            int n = sh.entries.Count;
             if (n > 0)
             {
-                frontCandle = n > 1 ? 1 : 0;                 // спереди — вторая свеча (слот 2)
-                SetSlot(0, candles[Mod(frontCandle - 1, n)]); // слот 1 = первая
-                SetSlot(1, candles[frontCandle]);             // слот 2 = вторая
-                SetSlot(2, candles[Mod(frontCandle + 1, n)]); // слот 3 = третья
-                // слот 4 (задний) пустой
+                desired[frontSlot] = sh.entries[sh.frontIndex];
+                desired[Mod(frontSlot - 1, 4)] = sh.entries[Mod(sh.frontIndex - 1, n)];
+                desired[Mod(frontSlot + 1, 4)] = sh.entries[Mod(sh.frontIndex + 1, n)];
             }
-
-            RefreshButtons();
-            FrontCandleChanged?.Invoke(FrontCandle);
+            for (int s = 0; s < 4; s++) SetSlot(sh, s, desired[s]);
         }
 
-        // Свеча появилась на столе или догорела: обновляем таблички и кнопку
-        private void OnAvailabilityChanged()
+        private void OnItemsChanged(VendingShelf sh)
         {
-            for (int s = 0; s < 4; s++) UpdateSlotVisual(s, false);
-            RefreshButtons();
+            ResetShelf(sh);
+            if (sh == ActiveShelf && !busy)
+            {
+                RefreshButtons();
+                FrontItemChanged?.Invoke(FrontItem);
+            }
+        }
+
+        // Что-то куплено или освободилось: обновляем таблички и кнопку
+        private void OnAvailabilityChanged(VendingShelf sh)
+        {
+            for (int s = 0; s < 4; s++) UpdateSlotVisual(sh, s, false);
+            if (sh == ActiveShelf) RefreshButtons();
         }
 
         // ── Public API (для кнопок) ──────────────────────────────────────────────
@@ -150,17 +257,69 @@ namespace HolyTD
 
         public void BuyFront()
         {
-            if (isRotating) return;
-            var candle = FrontCandle;
-            var run = GameRun.Current;
-            if (candle == null || run == null) return;
+            if (busy) return;
+            var item = FrontItem;
+            if (item == null) return;
 
-            if (IsSoldOut(candle)) { PurchaseFailed?.Invoke(PurchaseFailReason.SoldOut); return; }
-            var slot = table.FirstFreeSlot();
-            if (slot == null) { PurchaseFailed?.Invoke(PurchaseFailReason.NoFreeSlot); return; }
-            if (!run.Water.CanAfford(table.CostOf(candle))) { PurchaseFailed?.Invoke(PurchaseFailReason.NotEnoughWater); return; }
+            var backend = ActiveShelf.backend;
+            if (!backend.IsAvailable(item)) { PurchaseFailed?.Invoke(PurchaseFailReason.SoldOut); return; }
 
-            if (table.TryPlace(candle, slot)) Purchased?.Invoke(candle);
+            if (backend.TryBuy(item, out var reason)) Purchased?.Invoke(item);
+            else PurchaseFailed?.Invoke(reason);
+        }
+
+        public void SwitchMode()
+        {
+            if (!CanSwitchMode) return;
+
+            var outgoing = ActiveShelf;
+            mode = mode == VendingMode.Candles ? VendingMode.Buffs : VendingMode.Candles;
+            var incoming = ActiveShelf;
+            busy = true;
+
+            // Пока набор спрятан сверху, расставляем его товары под текущее положение барабана
+            SyncShelf(incoming);
+            incoming.root.gameObject.SetActive(true);
+            incoming.root.localPosition = incoming.hiddenPos;
+
+            RefreshButtons();
+            ModeSwitchStarted?.Invoke(mode);
+            onModeSwitchStart?.Invoke();
+
+            MoveShelf(outgoing, outgoing.hiddenPos, false);
+            MoveShelf(incoming, incoming.shownPos, true);
+        }
+
+        private void MoveShelf(VendingShelf sh, Vector3 target, bool notifyWhenDone)
+        {
+            iTween.Stop(sh.root.gameObject);
+            var args = iTween.Hash(
+                "position", target,
+                "islocal", true,
+                "time", switchTime,
+                "easetype", switchEase);
+            if (notifyWhenDone)
+            {
+                args["oncomplete"] = nameof(OnSwitchComplete);
+                args["oncompletetarget"] = gameObject;
+            }
+            iTween.MoveTo(sh.root.gameObject, args);
+        }
+
+        // Вызывается iTween через SendMessage, когда входящий набор доехал
+        private void OnSwitchComplete()
+        {
+            var incoming = ActiveShelf;
+            var outgoing = OtherShelf;
+            incoming.root.localPosition = incoming.shownPos;
+            outgoing.root.localPosition = outgoing.hiddenPos;
+            if (deactivateHiddenShelf) outgoing.root.gameObject.SetActive(false);
+
+            busy = false;
+            RefreshButtons();
+            onModeSwitchEnd?.Invoke();
+            ModeChanged?.Invoke(mode);
+            FrontItemChanged?.Invoke(FrontItem);
         }
 
         // ── Spin ─────────────────────────────────────────────────────────────────
@@ -168,21 +327,22 @@ namespace HolyTD
         private void Spin(int dir)
         {
             if (!CanRotate) return;
-            int n = candles.Count;
+            var sh = ActiveShelf;
+            int n = sh.entries.Count;
 
-            // 1. Невидимый задний слот получает свечу, которая сейчас приедет на сторону поворота
+            // 1. Невидимый задний слот получает товар, который сейчас приедет на сторону поворота
             int backSlot = Mod(frontSlot + 2, 4);
-            SetSlot(backSlot, candles[Mod(frontCandle + 2 * dir, n)]);
+            SetSlot(sh, backSlot, sh.entries[Mod(sh.frontIndex + 2 * dir, n)]);
 
             // 2. Новое состояние: передним станет соседний слот
             frontSlot = Mod(frontSlot + dir, 4);
-            frontCandle = Mod(frontCandle + dir, n);
+            sh.frontIndex = Mod(sh.frontIndex + dir, n);
             spinSteps = Mod(spinSteps + dir, 4);
 
             // 3. Крутим
-            isRotating = true;
+            busy = true;
             RefreshButtons();
-            SpinStarted?.Invoke();
+            SpinStarted?.Invoke(dir);
             onSpinStart?.Invoke();
 
             float sign = invertRotation ? -1f : 1f;
@@ -199,14 +359,13 @@ namespace HolyTD
         // Вызывается iTween через SendMessage по окончании поворота
         private void OnSpinComplete()
         {
-            // Снап в точный угол — убирает накопление погрешности твина
             float sign = invertRotation ? -1f : 1f;
             barrel.localRotation = baseRotation * Quaternion.AngleAxis(spinSteps * 90f * sign, rotationAxis.normalized);
 
-            isRotating = false;
+            busy = false;
             RefreshButtons();
             onSpinEnd?.Invoke();
-            FrontCandleChanged?.Invoke(FrontCandle);
+            FrontItemChanged?.Invoke(FrontItem);
         }
 
         // ── Helpers ──────────────────────────────────────────────────────────────
@@ -215,35 +374,60 @@ namespace HolyTD
         {
             if (leftButton != null) leftButton.interactable = CanRotate;
             if (rightButton != null) rightButton.interactable = CanRotate;
-            if (buyButton != null) buyButton.interactable = CanBuy;
+            lastCanBuy = CanBuy;
+            if (buyButton != null) buyButton.interactable = lastCanBuy;
+            if (modeButton != null) modeButton.interactable = CanSwitchMode;
             InteractableChanged?.Invoke();
         }
 
-        private void SetSlot(int s, CandleData c)
+        private void SetSlot(VendingShelf sh, int s, IVendingItem item)
         {
-            slotCandle[s] = c;
-            UpdateSlotVisual(s, true);
+            sh.slotItem[s] = item;
+            UpdateSlotVisual(sh, s, true);
         }
 
-        /// <summary>Модель свечи или табличка "Sold out". Пересоздаёт объект, только если что-то поменялось.</summary>
-        private void UpdateSlotVisual(int s, bool force)
+        /// <summary>Модель товара или табличка "Sold out". Пересоздаёт объект, только если что-то поменялось.</summary>
+        private void UpdateSlotVisual(VendingShelf sh, int s, bool force)
         {
-            var c = slotCandle[s];
-            bool soldOut = c != null && IsSoldOut(c);
+            var item = sh.slotItem[s];
+            bool soldOut = item != null && !sh.backend.IsAvailable(item);
 
-            if (!force && spawned[s] != null && shownSoldOut[s] == soldOut) return;
-            if (!force && spawned[s] == null && c == null) return;
+            if (!force)
+            {
+                if (sh.spawned[s] != null && sh.shownSoldOut[s] == soldOut) return;
+                if (sh.spawned[s] == null && item == null) return;
+            }
 
-            if (spawned[s] != null) { Destroy(spawned[s]); spawned[s] = null; }
-            shownSoldOut[s] = soldOut;
+            if (sh.spawned[s] != null) { Destroy(sh.spawned[s]); sh.spawned[s] = null; }
+            sh.shownSoldOut[s] = soldOut;
 
-            GameObject prefab = c == null ? null : (soldOut ? soldOutPrefab : c.vendingPreview);
-            if (prefab == null || slotAnchors[s] == null) return;
+            GameObject prefab = item == null ? null : (soldOut ? soldOutPrefab : item.VendingPreview);
+            var anchor = sh.anchors[s];
+            if (prefab == null || anchor == null) return;
 
-            var go = Instantiate(prefab, slotAnchors[s]);
+            var go = Instantiate(prefab, anchor);
             go.transform.localPosition = Vector3.zero;
             go.transform.localRotation = Quaternion.identity;
-            spawned[s] = go;
+            sh.spawned[s] = go;
+        }
+
+        private void OnDrawGizmosSelected()
+        {
+            DrawHideGizmo(candleShelf);
+            DrawHideGizmo(buffShelf);
+        }
+
+        // Жёлтая линия: куда уедет набор при скрытии (Hide Offset в локальных осях родителя)
+        private void DrawHideGizmo(VendingShelf sh)
+        {
+            if (sh == null || sh.root == null) return;
+            var parent = sh.root.parent;
+            Vector3 shown = Application.isPlaying ? sh.shownPos : sh.root.localPosition;
+            Vector3 a = parent != null ? parent.TransformPoint(shown) : shown;
+            Vector3 b = parent != null ? parent.TransformPoint(shown + hideOffset) : shown + hideOffset;
+            Gizmos.color = Color.yellow;
+            Gizmos.DrawLine(a, b);
+            Gizmos.DrawWireSphere(b, 0.05f);
         }
 
         private static int Mod(int a, int n) => ((a % n) + n) % n;

@@ -13,6 +13,9 @@ namespace HolyTD
         [Range(-180f, 180f)] public float centerAngle = 90f;
         [Tooltip("Центр нимба относительно центра иконы (px). Подвинь на голову.")]
         public Vector2 centerOffset = new Vector2(0f, 120f);
+        [Tooltip("Наклон нимба вокруг его центра (градусы). Z — поворот в плоскости картинки (голова наклонена); " +
+                 "X/Y — наклон от зрителя (для 3D-рамки). В UI-версии работает только Z.")]
+        public Vector3 rotationEuler = Vector3.zero;
         public float radius = 110f;
         [Range(8, 128)] public int barCount = 48;
         public float barWidth = 6f;
@@ -36,6 +39,8 @@ namespace HolyTD
         public string displayName = "Святой Николай";
         [TextArea] public string description;
         public Sprite icon;
+        [Tooltip("Материал с картинкой класса для рамки в 3D-сцене (см. ClassIconFrame).")]
+        public Material portraitMaterial;
 
         [Header("Music (общие часы класса)")]
         public float bpm = 100f;

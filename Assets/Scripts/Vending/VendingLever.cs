@@ -4,24 +4,30 @@ using UnityEngine.Events;
 namespace HolyTD
 {
     /// <summary>
-    /// Ручка "однорукого бандита": отклоняется на заданный угол по локальной оси и возвращается.
-    /// По умолчанию дёргается при каждом повороте барабана (VendingMachine.SpinStarted);
-    /// при желании — ещё и при покупке (Pull On Purchase).
-    /// Можно вызвать Pull() из чего угодно (кнопка, UnityEvent, Animation Event).
+    /// Ручка "однорукого бандита":
+    ///   барабан вправо  → наклон по оси Z на +spinAngle (по умолчанию +30);
+    ///   барабан влево   → наклон по оси Z на -spinAngle;
+    ///   смена режима    → наклон по оси X на +modeAngle (всегда в одну сторону).
+    /// После каждого наклона ручка возвращается на место.
+    /// Pull(euler) можно вызвать и вручную.
     /// </summary>
     public class VendingLever : MonoBehaviour
     {
         [SerializeField] private VendingMachine machine;
-        [SerializeField] private bool pullOnSpin = true;
-        [SerializeField] private bool pullOnPurchase = false;
-
-        [Header("Lever")]
         [SerializeField] private Transform lever;
-        [Tooltip("Локальная ось качания. Для X: (1,0,0).")]
-        [SerializeField] private Vector3 axis = Vector3.right;
-        [SerializeField] private float angle = 30f;
-        [Tooltip("Включи, если ручка отклоняется не в ту сторону.")]
-        [SerializeField] private bool invert;
+
+        [Header("Barrel spin (Z, знак зависит от направления)")]
+        [SerializeField] private bool pullOnSpin = true;
+        [SerializeField] private Vector3 spinAxis = Vector3.forward;
+        [SerializeField] private float spinAngle = 30f;
+        [Tooltip("Включи, если при повороте вправо ручка идёт в минус.")]
+        [SerializeField] private bool invertSpin;
+
+        [Header("Mode switch (X, всегда в одну сторону)")]
+        [SerializeField] private bool pullOnModeSwitch = true;
+        [SerializeField] private Vector3 modeAxis = Vector3.right;
+        [SerializeField] private float modeAngle = 30f;
+        [SerializeField] private bool invertMode;
 
         [Header("Timing")]
         [SerializeField] private float pullTime = 0.25f;
@@ -35,6 +41,7 @@ namespace HolyTD
         public UnityEvent onReturned;    // вернулась на место
 
         private Quaternion baseRotation;
+        private Vector3 currentAmount;
         private bool busy;
 
         private void Awake()
@@ -46,30 +53,42 @@ namespace HolyTD
         private void OnEnable()
         {
             if (machine == null) return;
-            machine.SpinStarted += OnSpinStarted;
-            machine.Purchased += OnPurchased;
+            machine.SpinStarted += OnSpin;
+            machine.ModeSwitchStarted += OnModeSwitch;
         }
 
         private void OnDisable()
         {
             if (machine == null) return;
-            machine.SpinStarted -= OnSpinStarted;
-            machine.Purchased -= OnPurchased;
+            machine.SpinStarted -= OnSpin;
+            machine.ModeSwitchStarted -= OnModeSwitch;
         }
 
-        private void OnSpinStarted() { if (pullOnSpin) Pull(); }
-        private void OnPurchased(CandleData _) { if (pullOnPurchase) Pull(); }
+        private void OnSpin(int dir)
+        {
+            if (!pullOnSpin) return;
+            float sign = dir * (invertSpin ? -1f : 1f);          // вправо +, влево -
+            Pull(spinAxis.normalized * (spinAngle * sign));
+        }
 
-        public void Pull()
+        private void OnModeSwitch(VendingMode _)
+        {
+            if (!pullOnModeSwitch) return;
+            Pull(modeAxis.normalized * (modeAngle * (invertMode ? -1f : 1f)));
+        }
+
+        /// <summary>Наклонить ручку на заданные эйлеровы углы (локально) и вернуть обратно.</summary>
+        public void Pull(Vector3 euler)
         {
             if (lever == null) return;
 
             // Если ручка ещё в движении — сбрасываем и начинаем заново
             if (busy) { iTween.Stop(lever.gameObject); lever.localRotation = baseRotation; }
             busy = true;
+            currentAmount = euler;
 
             iTween.RotateAdd(lever.gameObject, iTween.Hash(
-                "amount", axis.normalized * (angle * Sign),
+                "amount", euler,
                 "space", Space.Self,
                 "time", pullTime,
                 "easetype", pullEase,
@@ -77,13 +96,11 @@ namespace HolyTD
                 "oncompletetarget", gameObject));
         }
 
-        private float Sign => invert ? -1f : 1f;
-
         private void OnPullDone()
         {
             onPulled?.Invoke();
             iTween.RotateAdd(lever.gameObject, iTween.Hash(
-                "amount", axis.normalized * (-angle * Sign),
+                "amount", -currentAmount,
                 "space", Space.Self,
                 "delay", holdTime,
                 "time", returnTime,
