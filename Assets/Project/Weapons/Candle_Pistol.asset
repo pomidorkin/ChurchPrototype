@@ -12,12 +12,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: fc72a8541570c754da8364631b1f95f8, type: 3}
   m_Name: Candle_Pistol
   m_EditorClassIdentifier: Assembly-CSharp::HolyTD.CandleData
-  id: Candle Pistol
-  displayName: 
+  id: 
+  displayName: Candle Pistol
   description: Candle Pistol Description
   icon: {fileID: 0}
   cost: 20
-  lifetime: 20
+  lifetime: 22.857
   weapon: {fileID: 11400000, guid: 4d8598b2eb1252947a517b2f5242e85f, type: 2}
   prefab: {fileID: 4264351119903888036, guid: f4542d431d5c70e4b977bb9e877efa22, type: 3}
   vendingPreview: {fileID: 8717478758416408599, guid: f4542d431d5c70e4b977bb9e877efa22, type: 3}

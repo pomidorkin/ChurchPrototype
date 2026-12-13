@@ -29,7 +29,7 @@ MonoBehaviour:
   candles:
   - {fileID: 11400000, guid: 1d32c3ba301b37c47bf6d39a26c8d3ca, type: 2}
   - {fileID: 11400000, guid: 2446e878b9d92fd4eb5d5b408b8c997f, type: 2}
-  - {fileID: 11400000, guid: e81c4da11898df64b8fd2b9bbbfbe437, type: 2}
+  - {fileID: 11400000, guid: 1e854c41ab83f15448e2338d9a3cbeb3, type: 2}
   - {fileID: 11400000, guid: 5df213df847e9114f9b6749a9ec0e6c5, type: 2}
   - {fileID: 11400000, guid: 63fc35306bd8bb24c87aa43c10b7c09f, type: 2}
   startingPerks: []

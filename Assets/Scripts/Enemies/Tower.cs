@@ -17,6 +17,13 @@ namespace HolyTD
             HpChanged?.Invoke(Hp, MaxHp);
         }
 
+        public void Heal(float amount)
+        {
+            if (Hp <= 0f || amount <= 0f) return;
+            Hp = Mathf.Min(MaxHp, Hp + amount);
+            HpChanged?.Invoke(Hp, MaxHp);
+        }
+
         public void Damage(float amount)
         {
             if (Hp <= 0f) return;

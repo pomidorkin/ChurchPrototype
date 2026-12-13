@@ -24,6 +24,7 @@ namespace HolyTD
         public StatSheet Stats { get; private set; }
         public HolyWater Water { get; private set; }
         public ElementMatrix Matrix => matrix;
+        public Tower Tower => tower;
 
         // ── События ──────────────────────────────────────────────────────────────
         public event Action ClassApplied;

@@ -35,7 +35,7 @@ namespace HolyTD
 
             if (!table.IsAvailable(candle)) return false;
             var slot = table.FirstFreeSlot();
-            if (slot == null) { reason = PurchaseFailReason.NoFreeSlot; return false; }
+            if (slot == null || table.FirstFreeWeaponSlot() == null) { reason = PurchaseFailReason.NoFreeSlot; return false; }
             if (!run.Water.CanAfford(table.CostOf(candle))) { reason = PurchaseFailReason.NotEnoughWater; return false; }
             if (!table.TryPlace(candle, slot)) { reason = PurchaseFailReason.NoFreeSlot; return false; }
             return true;

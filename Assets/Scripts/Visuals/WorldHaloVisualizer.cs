@@ -25,7 +25,7 @@ namespace HolyTD
         [Tooltip("Смещение нимба вперёд (локальная +Z), чтобы он не сливался с картинкой. Если нимб уходит внутрь — поставь отрицательное.")]
         [SerializeField] private float forwardOffset = 0.02f;
         [SerializeField] private float barDepth = 0.02f;
-        [SerializeField, Range(1f, 30f)] private float smoothing = 18f;
+        [SerializeField, Range(1f, 100f)] private float smoothing = 40f;
 
         private HaloSettings s;
         private Transform[] bars;

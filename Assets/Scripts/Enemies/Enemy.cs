@@ -3,63 +3,90 @@ using UnityEngine;
 
 namespace HolyTD
 {
+    /// <summary>Как умер враг. Killed — убит оружием (награда, событие EnemyKilled); Suicide — самоуничтожился.</summary>
+    public enum DeathCause { Killed, Suicide }
+
+    /// <summary>Множители характеристик врага для конкретной волны (см. WaveSet).</summary>
+    [System.Serializable]
+    public struct EnemyScale
+    {
+        public float hp, speed, reward;
+        public static EnemyScale One => new EnemyScale { hp = 1f, speed = 1f, reward = 1f };
+    }
+
     /// <summary>
-    /// Универсальный враг. Состояния: Moving → Attacking → Dead.
-    /// Animator необязателен. Если он есть, ожидаются параметры (любые отсутствующие просто пропускаются):
-    ///   IsMoving (bool), Speed (float, множитель скорости с учётом замедления),
-    ///   Attack (trigger), Die (trigger).
+    /// Универсальный враг: идёт по пути, получает урон с учётом стихий, держит дебафы.
+    /// Состояния: Moving → Arrived (дальше рулит EnemyBehaviour) → Dead.
+    ///
+    /// Иерархия префаба:  Enemy (этот компонент + EnemyBehaviour)  →  Model (Animator, Humanoid)
+    /// Animator необязателен. Параметры (любой отсутствующий пропускается):
+    ///   IsMoving (bool), MoveSpeed (float, м/с), AnimSpeed (float, множитель для клипа ходьбы),
+    ///   Attack (trigger), Die (trigger) + любые свои триггеры через SetTrigger("Имя").
     /// </summary>
     public class Enemy : MonoBehaviour
     {
-        private enum State { Moving, Attacking, Dead }
+        private enum State { Moving, Arrived, Dead }
         private class ActiveStatus { public StatusEffectData data; public float remaining; }
 
         [SerializeField] private Animator animator;
 
         public EnemyData Data { get; private set; }
+        public Tower Tower { get; private set; }
+        public Animator Animator => animator;
         public float Hp { get; private set; }
+        public float MaxHp { get; private set; }
         /// <summary>Пройденный путь — для таргетинга "первый к башне".</summary>
         public float PathProgress { get; private set; }
+        /// <summary>Текущая скорость движения, м/с (с учётом замедлений).</summary>
+        public float CurrentSpeed { get; private set; }
         public bool IsAlive => state != State.Dead;
 
-        private static readonly int IsMovingHash = Animator.StringToHash("IsMoving");
-        private static readonly int SpeedHash = Animator.StringToHash("Speed");
-        private static readonly int AttackHash = Animator.StringToHash("Attack");
+        public static readonly int AttackHash = Animator.StringToHash("Attack");
         private static readonly int DieHash = Animator.StringToHash("Die");
-        private bool hasIsMoving, hasSpeed, hasAttack, hasDie;
+        private static readonly int IsMovingHash = Animator.StringToHash("IsMoving");
+        private static readonly int MoveSpeedHash = Animator.StringToHash("MoveSpeed");
+        private static readonly int AnimSpeedHash = Animator.StringToHash("AnimSpeed");
 
+        private readonly HashSet<int> animParams = new HashSet<int>();
+        private readonly List<ActiveStatus> statuses = new List<ActiveStatus>();
+        private EnemyBehaviour behaviour;
         private EnemyPath path;
-        private Tower tower;
         private int waypoint = 1;
         private State state = State.Moving;
-        private readonly List<ActiveStatus> statuses = new List<ActiveStatus>();
+        private float baseSpeed, rewardMul = 1f;
 
-        private float attackTimer, hitTimer;
-        private bool hitPending;
+        // ── Lifecycle ────────────────────────────────────────────────────────────
 
         private void Awake()
         {
             if (animator == null) animator = GetComponentInChildren<Animator>();
-            if (animator == null) return;
-            hasIsMoving = HasParam("IsMoving");
-            hasSpeed = HasParam("Speed");
-            hasAttack = HasParam("Attack");
-            hasDie = HasParam("Die");
+            if (animator != null)
+            {
+                animator.applyRootMotion = false;          // движением управляет код, иначе будет скольжение
+                foreach (var p in animator.parameters) animParams.Add(p.nameHash);
+            }
+            behaviour = GetComponent<EnemyBehaviour>();
         }
 
-        private bool HasParam(string paramName)
-        {
-            foreach (var p in animator.parameters) if (p.name == paramName) return true;
-            return false;
-        }
+        public void Init(EnemyData data, EnemyPath path, Tower tower) => Init(data, path, tower, EnemyScale.One);
 
-        public void Init(EnemyData data, EnemyPath path, Tower tower)
+        public void Init(EnemyData data, EnemyPath path, Tower tower, EnemyScale scale)
         {
-            Data = data; this.path = path; this.tower = tower;
-            Hp = data.maxHp;
+            Data = data; this.path = path; Tower = tower;
+            MaxHp = Hp = data.maxHp * scale.hp;
+            rewardMul = scale.reward;
+            baseSpeed = data.speed * scale.speed * Random.Range(1f - data.speedVariance, 1f + data.speedVariance);
+
             transform.position = path.Point(0);
-            if (path.Count > 1) FaceDirectionInstant(path.Point(1) - path.Point(0));
-            if (animator != null && hasIsMoving) animator.SetBool(IsMovingHash, true);
+            if (path.Count > 1)
+            {
+                var dir = path.Point(1) - path.Point(0); dir.y = 0f;
+                if (dir.sqrMagnitude > 0.0001f) transform.rotation = Quaternion.LookRotation(dir);
+            }
+
+            SetBool(IsMovingHash, true);
+            if (behaviour != null) behaviour.Bind(this);
+            else Debug.LogWarning($"[Enemy] На префабе '{name}' нет EnemyBehaviour — у башни он просто остановится.", this);
         }
 
         private void OnEnable() => EnemyRegistry.Add(this);
@@ -73,75 +100,74 @@ namespace HolyTD
             if (state == State.Dead) return;     // мог умереть от DoT
 
             if (state == State.Moving) Move();
-            else Attack();
+            else if (behaviour != null) behaviour.Tick(Time.deltaTime);
         }
 
         // ── Movement ─────────────────────────────────────────────────────────────
 
         private void Move()
         {
-            float speedMul = SpeedMultiplier();
-            float step = Data.speed * speedMul * Time.deltaTime;
+            float speed = baseSpeed * SpeedMultiplier();
+            CurrentSpeed = speed;
+            float step = speed * Time.deltaTime;
             PathProgress += step;
 
             Vector3 target = path.Point(waypoint);
-            FaceDirection(target - transform.position);
+            FaceTowards(target);
             transform.position = Vector3.MoveTowards(transform.position, target, step);
-
-            if (animator != null && hasSpeed) animator.SetFloat(SpeedHash, speedMul);
+            UpdateMoveAnimation(speed);
 
             if ((transform.position - target).sqrMagnitude > 0.0001f) return;
             waypoint++;
-            if (waypoint >= path.Count) StartAttacking();
+            if (waypoint >= path.Count) Arrive();
         }
 
-        private void FaceDirection(Vector3 dir)
+        // Анимация ходьбы подгоняется под реальную скорость: нет скольжения ног, замедление замедляет и шаг
+        private void UpdateMoveAnimation(float speed)
         {
-            dir.y = 0f;                                   // поворот только вокруг вертикали
-            if (dir.sqrMagnitude < 0.0001f) return;
-            var want = Quaternion.LookRotation(dir);
-            transform.rotation = Quaternion.RotateTowards(transform.rotation, want, Data.turnSpeed * Time.deltaTime);
+            SetFloat(MoveSpeedHash, speed);
+            float reference = Data.clipReferenceSpeed;
+            SetFloat(AnimSpeedHash, reference > 0.01f ? speed / reference : 1f);
         }
 
-        private void FaceDirectionInstant(Vector3 dir)
+        private void Arrive()
         {
+            state = State.Arrived;
+            CurrentSpeed = 0f;
+            SetBool(IsMovingHash, false);
+            SetFloat(MoveSpeedHash, 0f);
+            SetFloat(AnimSpeedHash, 1f);
+            if (behaviour != null) behaviour.OnReachedTower();
+        }
+
+        // ── API для поведений ────────────────────────────────────────────────────
+
+        /// <summary>Плавно повернуться к точке (только вокруг вертикали).</summary>
+        public void FaceTowards(Vector3 worldPoint)
+        {
+            Vector3 dir = worldPoint - transform.position;
             dir.y = 0f;
-            if (dir.sqrMagnitude > 0.0001f) transform.rotation = Quaternion.LookRotation(dir);
+            if (dir.sqrMagnitude < 0.0001f) return;
+            transform.rotation = Quaternion.RotateTowards(
+                transform.rotation, Quaternion.LookRotation(dir), Data.turnSpeed * Time.deltaTime);
         }
 
-        // ── Attack ───────────────────────────────────────────────────────────────
+        public void SetTrigger(string triggerName) => SetTrigger(Animator.StringToHash(triggerName));
 
-        private void StartAttacking()
+        public void SetTrigger(int hash)
         {
-            state = State.Attacking;
-            attackTimer = 0f;                              // первый удар сразу
-            if (animator != null && hasIsMoving) animator.SetBool(IsMovingHash, false);
-            if (animator != null && hasSpeed) animator.SetFloat(SpeedHash, 1f);
+            if (animator != null && animParams.Contains(hash)) animator.SetTrigger(hash);
         }
 
-        private void Attack()
+        private void SetBool(int hash, bool v) { if (animator != null && animParams.Contains(hash)) animator.SetBool(hash, v); }
+        private void SetFloat(int hash, float v) { if (animator != null && animParams.Contains(hash)) animator.SetFloat(hash, v); }
+
+        /// <summary>Создать отдельный объект с эффектом (взрыв, партиклы смерти) и удалить его через lifetime.</summary>
+        public static void SpawnVfx(GameObject prefab, Vector3 position, float lifetime)
         {
-            if (tower == null) return;
-            FaceDirection(tower.transform.position - transform.position);
-
-            if (hitPending)
-            {
-                hitTimer -= Time.deltaTime;
-                if (hitTimer <= 0f)
-                {
-                    hitPending = false;
-                    tower.Damage(Data.damageToTower);
-                }
-            }
-
-            attackTimer -= Time.deltaTime;
-            if (attackTimer <= 0f)
-            {
-                attackTimer = Data.attackInterval;
-                if (animator != null && hasAttack) animator.SetTrigger(AttackHash);
-                hitPending = true;
-                hitTimer = Data.attackHitDelay;
-            }
+            if (prefab == null) return;
+            var vfx = Instantiate(prefab, position, Quaternion.identity);
+            if (lifetime > 0f) Destroy(vfx, lifetime);
         }
 
         // ── Damage / status ──────────────────────────────────────────────────────
@@ -161,27 +187,31 @@ namespace HolyTD
         {
             if (state == State.Dead) return;
             Hp -= amount;
-            if (Hp <= 0f) Die();
+            if (Hp <= 0f) Die(DeathCause.Killed);
         }
 
-        private void Die()
+        public void Die(DeathCause cause = DeathCause.Killed)
         {
+            if (state == State.Dead) return;
             state = State.Dead;
             EnemyRegistry.Remove(this);                   // сразу перестаём быть целью
 
             var run = GameRun.Current;
-            if (run != null)
+            if (cause == DeathCause.Killed && run != null)
             {
-                run.Water.Add(Mathf.RoundToInt(Data.waterReward * run.Stats.Get(StatType.WaterFromKillsMult)));
+                run.Water.Add(Mathf.RoundToInt(Data.waterReward * rewardMul * run.Stats.Get(StatType.WaterFromKillsMult)));
                 run.RaiseEnemyKilled(this);
             }
 
-            if (animator != null && hasDie && Data.deathDelay > 0f)
-            {
-                animator.SetTrigger(DieHash);
-                Destroy(gameObject, Data.deathDelay);
-            }
-            else Destroy(gameObject);
+            if (behaviour != null) behaviour.OnDeath(cause);
+
+            // Партиклы — отдельный объект: живут сами, не зависят от того, когда удалится враг
+            if (cause == DeathCause.Killed) SpawnVfx(Data.deathVfx, transform.position + Data.deathVfxOffset, Data.deathVfxLifetime);
+
+            bool instant = cause == DeathCause.Suicide || Data.removeInstantlyOnDeath
+                           || !animParams.Contains(DieHash) || Data.deathDelay <= 0f;
+            if (instant) Destroy(gameObject);
+            else { SetTrigger(DieHash); Destroy(gameObject, Data.deathDelay); }
         }
 
         private void AddStatus(StatusEffectData d)

@@ -15,8 +15,16 @@ MonoBehaviour:
   id: 
   displayName: 
   kind: 0
+  prefab: {fileID: 3738455399570638296, guid: 949f883869f11814e9900d11f515a398, type: 3}
   maxHp: 30
-  speed: 1.5
-  damageToTower: 5
   waterReward: 3
-  prefab: {fileID: 8467277908018476005, guid: 2badca98d231cc04eac931bb5f50079f, type: 3}
+  threat: 1
+  speed: 1.5
+  speedVariance: 0.1
+  turnSpeed: 540
+  clipReferenceSpeed: 1.4
+  deathVfx: {fileID: 1678628404782994, guid: 2c51ed4e970740543bbbefd591f8cb2f, type: 3}
+  deathVfxOffset: {x: 0, y: 1, z: 0}
+  deathVfxLifetime: 3
+  removeInstantlyOnDeath: 0
+  deathDelay: 1.5

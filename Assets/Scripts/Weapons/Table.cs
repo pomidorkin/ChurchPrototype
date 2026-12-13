@@ -5,17 +5,22 @@ using UnityEngine;
 
 namespace HolyTD
 {
-    /// <summary>Стол со слотами под свечи. Единственное место, где свечи покупаются и ставятся.</summary>
+    /// <summary>
+    /// Стол: слоты свечей и слоты оружия. Покупка свечи занимает слот свечи И слот оружия
+    /// (в нём спавнится оружие этой свечи). Единственное место, где свечи покупаются и ставятся.
+    /// </summary>
     public class Table : MonoBehaviour
     {
         [SerializeField] private List<TableSlot> slots = new List<TableSlot>();
+        [SerializeField] private List<WeaponSlot> weaponSlots = new List<WeaponSlot>();
         [SerializeField] private CandleSource candleSource;
         [Tooltip("Не больше одной горящей свечи каждого типа (трек не должен дублироваться).")]
         [SerializeField] private bool uniqueCandles = true;
 
         public IReadOnlyList<TableSlot> Slots => slots;
+        public IReadOnlyList<WeaponSlot> WeaponSlots => weaponSlots;
 
-        /// <summary>Что-то изменилось: свеча поставлена или догорела.</summary>
+        /// <summary>Свеча поставлена или догорела.</summary>
         public event Action AvailabilityChanged;
 
         private void Awake()
@@ -35,11 +40,19 @@ namespace HolyTD
 
         public TableSlot FirstFreeSlot()
         {
-            foreach (var s in slots) if (s.IsFree) return s;
+            foreach (var s in slots) if (s != null && s.IsFree) return s;
             return null;
         }
 
-        /// <summary>Эта свеча сейчас горит на столе.</summary>
+        public WeaponSlot FirstFreeWeaponSlot()
+        {
+            foreach (var s in weaponSlots) if (s != null && s.IsFree) return s;
+            return null;
+        }
+
+        /// <summary>Есть и слот свечи, и слот оружия.</summary>
+        public bool HasRoomForCandle => FirstFreeSlot() != null && FirstFreeWeaponSlot() != null;
+
         public bool IsOnTable(CandleData c)
         {
             foreach (var s in slots)
@@ -47,7 +60,6 @@ namespace HolyTD
             return false;
         }
 
-        /// <summary>Можно ли сейчас купить такую свечу (с учётом правила "одна свеча каждого типа").</summary>
         public bool IsAvailable(CandleData c) => !uniqueCandles || !IsOnTable(c);
 
         public bool TryPlace(CandleData data, TableSlot slot)
@@ -56,11 +68,24 @@ namespace HolyTD
             if (run == null || data == null || slot == null || !slot.IsFree) return false;
             if (!IsAvailable(data)) return false;
             if (candleSource != null && !candleSource.Available.Contains(data)) return false;
+
+            var weaponSlot = FirstFreeWeaponSlot();
+            if (weaponSlot == null) return false;
+            if (data.prefab == null || data.weapon == null || data.weapon.prefab == null)
+            {
+                Debug.LogError($"[Table] У свечи '{data.name}' не назначены prefab свечи или weapon.prefab.", data);
+                return false;
+            }
             if (!run.Water.TrySpend(CostOf(data))) return false;
 
             var candle = Instantiate(data.prefab, slot.transform.position, slot.transform.rotation, slot.transform);
-            candle.Init(data, slot, run.Stats.Get(StatType.CandleLifetimeMult));
-            slot.Occupy(candle);                    // после Init: у свечи уже есть Data, когда уходит событие
+            var weapon = Instantiate(data.weapon.prefab, weaponSlot.transform.position, weaponSlot.transform.rotation, weaponSlot.transform);
+
+            candle.Init(data, slot, run.Stats.Get(StatType.CandleLifetimeMult), weapon);
+            weapon.Activate(data.weapon, candle, weaponSlot);   // эффект появления + регистрация дорожки
+            weaponSlot.Occupy(weapon);
+            slot.Occupy(candle);                                // после Init: событие уходит, когда у свечи уже есть Data
+
             candleSource?.OnPlaced(data);
             run.RaiseCandlePlaced(candle);
             return true;

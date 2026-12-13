@@ -19,7 +19,7 @@ namespace HolyTD
         [SerializeField] private RectTransform barsRoot;
         [SerializeField] private Image barPrefab;
         [SerializeField] private ClassData previewClass;
-        [SerializeField, Range(1f, 30f)] private float smoothing = 18f;
+        [SerializeField, Range(1f, 100f)] private float smoothing = 40f;
 
         private HaloSettings s;
         private RectTransform[] bars;
