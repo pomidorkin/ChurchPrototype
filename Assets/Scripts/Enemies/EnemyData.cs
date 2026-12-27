@@ -17,6 +17,8 @@ namespace HolyTD
         [Header("Stats")]
         public float maxHp = 30f;
         public int waterReward = 3;
+        [Tooltip("Монеты (мета-валюта) за убийство этого врага.")]
+        public float coinReward = 0.1f;
         [Tooltip("Стоимость врага в 'бюджете угрозы' волны (см. WaveSet). Слабые = 1, сильные = 4-8.")]
         public float threat = 1f;
 

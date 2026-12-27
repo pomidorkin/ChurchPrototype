@@ -14,6 +14,7 @@ namespace HolyTD
         DamageMult,           // множитель урона всего оружия
         WaterFromKillsMult,   // множитель награды за убийства
         TowerMaxHp,
+        CoinsFromKillsMult,   // множитель монет за убийства
     }
 
     public enum ModifierOp
@@ -52,13 +53,14 @@ namespace HolyTD
         {
             switch (s)
             {
-                case StatType.WaterPerHit:         return 1f;
-                case StatType.CandleLifetimeMult:  return 1f;
-                case StatType.CandleCostMult:      return 1f;
-                case StatType.DamageMult:          return 1f;
-                case StatType.WaterFromKillsMult:  return 1f;
-                case StatType.TowerMaxHp:          return 100f;
-                default:                           return 0f;
+                case StatType.WaterPerHit: return 1f;
+                case StatType.CandleLifetimeMult: return 1f;
+                case StatType.CandleCostMult: return 1f;
+                case StatType.DamageMult: return 1f;
+                case StatType.WaterFromKillsMult: return 1f;
+                case StatType.TowerMaxHp: return 100f;
+                case StatType.CoinsFromKillsMult: return 1f;
+                default: return 0f;
             }
         }
 

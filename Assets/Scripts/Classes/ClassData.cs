@@ -42,6 +42,11 @@ namespace HolyTD
         [Tooltip("Материал с картинкой класса для рамки в 3D-сцене (см. ClassIconFrame).")]
         public Material portraitMaterial;
 
+        [Header("Unlock (покупка за монеты в меню)")]
+        [Tooltip("true = доступен сразу. Сними галочку у классов, которые надо купить.")]
+        public bool startsUnlocked = true;
+        public float unlockCost = 5f;
+
         [Header("Music (общие часы класса)")]
         public float bpm = 100f;
         public int beatsPerBar = 4;

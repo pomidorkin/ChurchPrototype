@@ -25,6 +25,9 @@ namespace HolyTD
         public HolyWater Water { get; private set; }
         public ElementMatrix Matrix => matrix;
         public Tower Tower => tower;
+        /// <summary>Монеты (мета-валюта), заработанные в этом раунде.</summary>
+        public float CoinsEarnedThisRun { get; private set; }
+        public event Action<float> CoinsEarned;      // сколько монет начислено за одно убийство
 
         // ── События ──────────────────────────────────────────────────────────────
         public event Action ClassApplied;
@@ -45,13 +48,32 @@ namespace HolyTD
         private readonly List<PerkRuntime> runtimes = new List<PerkRuntime>();
         private readonly Dictionary<UpgradeData, int> upgradeLevels = new Dictionary<UpgradeData, int>();
 
-        private void Awake() => Current = this;
-        private void OnDestroy() { if (Current == this) Current = null; }
+        private void Awake()
+        {
+            Current = this;
+            EnemyKilled += OnEnemyKilledCoins;
+        }
+        private void OnDestroy()
+        {
+            EnemyKilled -= OnEnemyKilledCoins;
+            if (Current == this) Current = null;
+        }
+
+        private void OnEnemyKilledCoins(Enemy e)
+        {
+            float coins = e.Data.coinReward * Stats.Get(StatType.CoinsFromKillsMult);
+            if (coins <= 0f) return;
+            PlayerProfile.AddCoins(coins);
+            PlayerProfile.AddKills(1);
+            CoinsEarnedThisRun += coins;
+            CoinsEarned?.Invoke(coins);
+        }
         private void Start() { if (autoStart && startClass != null) Begin(startClass); }
 
         public void Begin(ClassData cls)
         {
             Class = cls;
+            CoinsEarnedThisRun = 0f;
             ClearPerks();
             upgradeLevels.Clear();
 

@@ -20,7 +20,7 @@ namespace HolyTD
         internal bool pending, removed;
         internal Action onBeat;
 
-        internal AudioSource Active  => useA ? srcA : srcB;
+        internal AudioSource Active => useA ? srcA : srcB;
         internal AudioSource Standby => useA ? srcB : srcA;
     }
 
@@ -42,6 +42,7 @@ namespace HolyTD
         [SerializeField] private float fadeOutSeconds = 0.25f;
         [SerializeField] private AudioSource ambientSource;
 
+        private float ambientBase = 0.4f;
         private float bpm = 100f;
         private int beatsPerBar = 4;
         private int masterBars = 4;
@@ -70,13 +71,13 @@ namespace HolyTD
         {
             if (Instance != null && Instance != this) { Destroy(gameObject); return; }
             Instance = this;
-            GameAudio.MusicVolumeChanged += OnMusicVolume;
+            GameAudio.VolumesChanged += ApplyVolumes;
             if (ambientSource != null) GameAudio.Register(ambientSource);
         }
 
         private void OnDestroy()
         {
-            GameAudio.MusicVolumeChanged -= OnMusicVolume;
+            GameAudio.VolumesChanged -= ApplyVolumes;
             if (ambientSource != null) GameAudio.Unregister(ambientSource);
             if (Instance == this) Instance = null;
         }
@@ -95,7 +96,8 @@ namespace HolyTD
             {
                 ambientSource.clip = c.ambientClip;
                 ambientSource.loop = true;
-                ambientSource.volume = c.ambientVolume * GameAudio.MusicVolume;
+                ambientBase = c.ambientVolume;
+                ambientSource.volume = ambientBase * GameAudio.EffectiveAmbient;
             }
         }
 
@@ -119,8 +121,12 @@ namespace HolyTD
             int ownLoopBars = map.loopBars > 0 ? map.loopBars : masterBars;
             var layer = new BeatLayer
             {
-                Data = map, loopBars = ownLoopBars, refCount = 1, onBeat = onBeat,
-                srcA = CreateSource(map.clip), srcB = CreateSource(map.clip)
+                Data = map,
+                loopBars = ownLoopBars,
+                refCount = 1,
+                onBeat = onBeat,
+                srcA = CreateSource(map.clip),
+                srcB = CreateSource(map.clip)
             };
 
             double dsp = AudioSettings.dspTime;
@@ -276,7 +282,7 @@ namespace HolyTD
             go.transform.SetParent(transform);
             var s = go.AddComponent<AudioSource>();
             s.clip = clip; s.loop = false; s.playOnAwake = false; s.spatialBlend = 0f;
-            s.volume = GameAudio.MusicVolume;
+            s.volume = GameAudio.EffectiveMusic;
             GameAudio.Register(s);
             return s;
         }
@@ -287,13 +293,15 @@ namespace HolyTD
             s.PlayScheduled(dsp);
         }
 
-        private void OnMusicVolume(float v)
+        private void ApplyVolumes()
         {
+            float music = GameAudio.EffectiveMusic;
             foreach (var l in layers)
             {
-                if (l.srcA != null) l.srcA.volume = v;
-                if (l.srcB != null) l.srcB.volume = v;
+                if (l.srcA != null) l.srcA.volume = music;
+                if (l.srcB != null) l.srcB.volume = music;
             }
+            if (ambientSource != null) ambientSource.volume = ambientBase * GameAudio.EffectiveAmbient;
         }
     }
 }

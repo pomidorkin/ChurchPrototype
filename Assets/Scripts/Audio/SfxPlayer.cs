@@ -38,7 +38,7 @@ namespace HolyTD
             if (clip == null) return;
             var s = pool[next];
             next = (next + 1) % pool.Length;
-            s.PlayOneShot(clip, volume * GameAudio.SfxVolume);
+            s.PlayOneShot(clip, volume * GameAudio.EffectiveSfx);
         }
     }
 }
